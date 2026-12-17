@@ -52,6 +52,15 @@ struct UnicamBase {
     BOOL                u_IsVC6;
     UBYTE               u_Type;
     UBYTE               u_PixelOrder;
+
+    /* Parameters of the capture that is running now (u_Running set by unicam_run, cleared by unicam_stop) */
+    BOOL                u_Running;
+    ULONG *             u_RunAddress;
+    ULONG               u_RunWidth;
+    ULONG               u_RunHeight;
+    UBYTE               u_RunLanes;
+    UBYTE               u_RunDatatype;
+    UBYTE               u_RunBPP;
 };
 
 #define TYPE_FT     0

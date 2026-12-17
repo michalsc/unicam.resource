@@ -242,10 +242,20 @@ void unicam_run(ULONG *address , UBYTE lanes, UBYTE datatype, ULONG width , ULON
 
     // Load image pointers
     WriteRegField(UnicamBase, UNICAM_ICTL, 1, UNICAM_LIP_MASK);
+
+    UnicamBase->u_RunAddress = address;
+    UnicamBase->u_RunLanes = lanes;
+    UnicamBase->u_RunDatatype = datatype;
+    UnicamBase->u_RunWidth = width;
+    UnicamBase->u_RunHeight = height;
+    UnicamBase->u_RunBPP = bbp;
+    UnicamBase->u_Running = TRUE;
 }
 
 void unicam_stop(struct UnicamBase * UnicamBase)
 {
+    UnicamBase->u_Running = FALSE;
+
     // Analogue lane control disable
     WriteRegField(UnicamBase, UNICAM_ANA, 1, UNICAM_DDL);
 
