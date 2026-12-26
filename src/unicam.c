@@ -213,9 +213,15 @@ void unicam_run(ULONG *address , UBYTE lanes, UBYTE datatype, ULONG width , ULON
 
     // Write DMA buffer address
 
+    /*
+        The end address is a byte address. address is a ULONG pointer, so adding the frame size to it
+        directly would scale it by 4 and put the end of the DMA window far past the frame.
+    */
+    ULONG frame_bytes = width * height * (bbp/8);
+
     WriteReg(UnicamBase, UNICAM_IBSA0, (u32)(address) & ~0xC0000000 | 0xC0000000);
     WriteReg(UnicamBase, UNICAM_IBEA0,
-            (ULONG)(address + (width * height * (bbp/8))) & ~0xC0000000 | 0xC0000000);
+            ((ULONG)address + frame_bytes) & ~0xC0000000 | 0xC0000000);
 
     // Set packing configuration
     ULONG nUnPack = UNICAM_PUM_NONE;
@@ -242,10 +248,20 @@ void unicam_run(ULONG *address , UBYTE lanes, UBYTE datatype, ULONG width , ULON
 
     // Load image pointers
     WriteRegField(UnicamBase, UNICAM_ICTL, 1, UNICAM_LIP_MASK);
+
+    UnicamBase->u_RunAddress = address;
+    UnicamBase->u_RunLanes = lanes;
+    UnicamBase->u_RunDatatype = datatype;
+    UnicamBase->u_RunWidth = width;
+    UnicamBase->u_RunHeight = height;
+    UnicamBase->u_RunBPP = bbp;
+    UnicamBase->u_Running = TRUE;
 }
 
 void unicam_stop(struct UnicamBase * UnicamBase)
 {
+    UnicamBase->u_Running = FALSE;
+
     // Analogue lane control disable
     WriteRegField(UnicamBase, UNICAM_ANA, 1, UNICAM_DDL);
 
