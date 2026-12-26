@@ -26,6 +26,9 @@ struct Point {
 struct UnicamBase {
     struct Library      u_Node;
     APTR                u_MailboxBase;
+    APTR                u_TimerBase;
+    APTR                u_GPIOBase;
+    APTR                u_I2CBase;
     struct ExecBase *   u_SysBase;
     APTR                u_ROMBase;
     struct ConfigDev *  u_ConfigDev;

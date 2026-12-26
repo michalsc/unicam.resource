@@ -30,6 +30,59 @@ CONST_APTR GetPropValueRecursive(APTR key, CONST_STRPTR property, APTR DeviceTre
 CONST_STRPTR FindToken(CONST_STRPTR string, CONST_STRPTR token);
 int _strcmp(const char *s1, const char *s2);
 
+static APTR FindDevice(const char *name, APTR DeviceTreeBase)
+{
+    APTR result = NULL;
+    APTR key;
+
+    /* VideoCore address of the mailbox, translated to the m68k physical address below */
+    if ((key = DT_OpenKey("/__symbols__")) != NULL)
+    {
+        CONST_STRPTR timer_alias = DT_GetPropValue(DT_FindProperty(key, name));
+
+        DT_CloseKey(key);
+
+        if (timer_alias != NULL && (key = DT_OpenKey(timer_alias)) != NULL)
+        {
+            int address_cells = 1;
+            int cpu_address_cells = 1;
+
+            const ULONG *addr = GetPropValueRecursive(key, "#address-cells", DeviceTreeBase);
+            const ULONG *cpu_addr = DT_GetPropValue(DT_FindProperty(DT_OpenKey("/"), "#address-cells"));
+            const ULONG *reg = DT_GetPropValue(DT_FindProperty(key, "reg"));
+            APTR soc = DT_GetParent(key);
+            const ULONG *ranges = (soc != NULL) ? DT_GetPropValue(DT_FindProperty(soc, "ranges")) : NULL;
+
+            if (addr != NULL)
+                address_cells = *addr;
+
+            if (cpu_addr != NULL)
+                cpu_address_cells = *cpu_addr;
+
+            if (reg != NULL && ranges != NULL)
+            {
+                /* ranges is <child-address parent-address size>: the VideoCore side first, then the CPU side */
+                ULONG phys_vc4 = ranges[address_cells - 1];
+                ULONG phys_cpu = ranges[address_cells + cpu_address_cells - 1];
+                int i;
+                BOOL fits = TRUE;
+
+                /* Any non zero word above the lowest one of the CPU address is beyond 4 GB */
+                for (i = 0; i < cpu_address_cells - 1; i++)
+                {
+                    if (ranges[address_cells + i] != 0)
+                        fits = FALSE;
+                }
+
+                if (fits)
+                    result = (APTR)(reg[address_cells - 1] - phys_vc4 + phys_cpu);
+            }
+        }
+    }
+
+    return result;
+}
+
 APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
 {
     struct DeviceTreeBase *DeviceTreeBase = NULL;
@@ -82,6 +135,24 @@ APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
             UnicamBase = (struct UnicamBase *)((UBYTE *)base_pointer + BASE_NEG_SIZE);
             UnicamBase->u_SysBase = SysBase;
             UnicamBase->u_MailboxBase = MailboxBase;
+            UnicamBase->u_TimerBase = FindDevice("system_timer", DeviceTreeBase);
+            UnicamBase->u_GPIOBase = FindDevice("gpio", DeviceTreeBase);
+            UnicamBase->u_I2CBase = FindDevice("i2c0if", DeviceTreeBase);
+
+            bug("[unicam] System Timer @ %08lx\n", (ULONG)UnicamBase->u_TimerBase);
+            bug("[unicam] GPIO @ %08lx\n", (ULONG)UnicamBase->u_GPIOBase);
+            bug("[unicam] I2C @ %08lx\n", (ULONG)UnicamBase->u_I2CBase);
+
+            if (UnicamBase->u_TimerBase == NULL ||
+                UnicamBase->u_GPIOBase == NULL ||
+                UnicamBase->u_I2CBase == NULL)
+            {
+                FreeMem(base_pointer, BASE_NEG_SIZE + BASE_POS_SIZE);
+                
+                CloseLibrary((struct Library *)ExpansionBase);
+                
+                return NULL;
+            }
 
             MakeFunctions(UnicamBase, relFuncTable, 0);
 

@@ -144,17 +144,10 @@ typedef struct tI2cRegs {
     ULONG CLKT;
 } tI2cRegs;
 
-#define BCM2708_PERI_BASE 0xF2000000
-
-#define BCM_GPIO ((volatile tGpioRegs*)(BCM2708_PERI_BASE + 0x200000));
-#define BCM_I2C0 (volatile tI2cRegs*)(BCM2708_PERI_BASE + 0x205000);
-
 #define CORE_CLOCK (150*1000*1000)
 #define I2C_SPEED 100000
 
-
 #define RESULT(isSuccess, ubIoError, ubAllocError) ((ubAllocError << 16) | (ubIoError << 8) | (isSuccess))
-
 
 // Allocation Errors
 // (as returned by AllocI2C, BringBackI2C, or found in the middle high
@@ -315,15 +308,15 @@ static const uint8_t EDID_576p[256]  = {
 };
 
 
-void delay(ULONG us)
+void delay(ULONG us, struct UnicamBase * UnicamBase)
 {
-    ULONG timer = LE32(*(volatile ULONG*)0xf2003004);
+    ULONG timer = LE32(*(volatile ULONG*)((ULONG)UnicamBase->u_TimerBase + 4));
     ULONG end = timer + us;
 
     if (end < timer) {
-        while (end < LE32(*(volatile ULONG*)0xf2003004)) asm volatile("nop");
+        while (end < LE32(*(volatile ULONG*)((ULONG)UnicamBase->u_TimerBase + 4))) asm volatile("nop");
     }
-    while (end > LE32(*(volatile ULONG*)0xf2003004)) asm volatile("nop");
+    while (end > LE32(*(volatile ULONG*)((ULONG)UnicamBase->u_TimerBase + 4))) asm volatile("nop");
 }
 
 // ---- EDID Programming ----
@@ -348,8 +341,8 @@ void program_edid(const uint8_t edid[256], int big_endian, volatile tI2cRegs *pI
 
 void init_c790_ic(struct UnicamBase * UnicamBase)
 {
-    volatile tI2cRegs *pI2c = BCM_I2C0;
-    volatile tGpioRegs *pGpio = BCM_GPIO;
+    volatile tI2cRegs *pI2c = UnicamBase->u_I2CBase;
+    volatile tGpioRegs *pGpio = UnicamBase->u_GPIOBase;
     int big_endian = 0;
 
     UBYTE ubPinSda = 44;
@@ -364,7 +357,7 @@ void init_c790_ic(struct UnicamBase * UnicamBase)
     //  --- CSI and Chip
     write_reg16(0x0004, 0x0000, big_endian, pI2c);
     write_reg16(0x0002, 0x0F00, big_endian, pI2c);
-    delay(1 * 20000);
+    delay(1 * 20000, UnicamBase);
     write_reg16(0x0002, 0x0000, big_endian, pI2c);
     write_reg16(0x0006, 0x0080, big_endian, pI2c); //sub 720 = 0x80 , >720p =0x08
     write_reg16(0x0008, 0x005F, big_endian, pI2c);
@@ -419,7 +412,7 @@ void init_c790_ic(struct UnicamBase * UnicamBase)
     // --- HDMI RX ----
     write_reg8(0x8544, 0x01, pI2c);
     write_reg8(0x8544, 0x00, pI2c);
-    delay(10 * 20000);
+    delay(10 * 20000, UnicamBase);
     write_reg8(0x8544, 0x10, pI2c);
 
     write_reg8(0x85D1, 0x01, pI2c);
@@ -452,7 +445,7 @@ void init_c790_ic(struct UnicamBase * UnicamBase)
     write_reg8(0x9007, 0x10, pI2c);
     write_reg8(0x854A, 0x01, pI2c);
 
-    delay(10 * 20000);
+    delay(10 * 20000, UnicamBase);
     // --- Final TX buffer enable ---
     write_reg16(0x0004, 0x0E27, big_endian, pI2c);
 }
