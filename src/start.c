@@ -12,6 +12,7 @@
 
 #include "unicam.h"
 #include "mbox.h"
+#include "hardware.h"
 
 void L_UnicamStart(REGARG(ULONG *address, "a0"), REGARG(UBYTE lanes, "d0"), REGARG(UBYTE datatype, "d1"),
                  REGARG(ULONG width, "d2"), REGARG(ULONG height, "d3"), REGARG(UBYTE bpp, "d4"),
@@ -32,6 +33,13 @@ void L_UnicamStart(REGARG(ULONG *address, "a0"), REGARG(UBYTE lanes, "d0"), REGA
         UnicamBase->u_RunHeight == height &&
         UnicamBase->u_RunBPP == bpp)
     {
+        return;
+    }
+
+    /* The camera port would write the picture somewhere else */
+    if (!unicam_dma_reaches(address, width * height * (bpp / 8), UnicamBase))
+    {
+        bug("[unicam] The camera port does not reach a buffer at %08lx\n", (ULONG)address);
         return;
     }
 

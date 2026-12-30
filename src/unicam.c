@@ -19,14 +19,13 @@
 #define AARCH 32
 #define GENMASK(h, l) ((~0UL - (1UL << (l)) + 1) & (~0UL >> (AARCH - 1 - (h))))
 
-#define ARM_IO_BASE ((ULONG)UnicamBase->u_PeriphBase)
-#define ARM_CSI0_BASE (ARM_IO_BASE + 0x800000)
+#define ARM_CSI0_BASE (ARM_CSI1_BASE - 0x1000)
 #define ARM_CSI0_END (ARM_CSI0_BASE + 0x7FF)
-#define ARM_CSI0_CLKGATE (ARM_IO_BASE + 0x802000) // 4 bytes
-#define ARM_CSI1_BASE (ARM_IO_BASE + 0x801000)
+#define ARM_CSI0_CLKGATE (ARM_CSI1_CLKGATE - 4) // 4 bytes
+#define ARM_CSI1_BASE ((ULONG)UnicamBase->u_PortBase)
 #define ARM_CSI1_END (ARM_CSI1_BASE + 0x7FF)
-#define ARM_CSI1_CLKGATE (ARM_IO_BASE + 0x802004) // 4 bytes
-#define ARM_CM_BASE (ARM_IO_BASE + 0x101000)
+#define ARM_CSI1_CLKGATE ((ULONG)UnicamBase->u_PortClockGate) // 4 bytes
+#define ARM_CM_BASE ((ULONG)UnicamBase->u_ClockBase)
 #define ARM_CM_CAM0CTL (ARM_CM_BASE + 0x40)
 #define ARM_CM_CAM0DIV (ARM_CM_BASE + 0x44)
 #define ARM_CM_CAM1CTL (ARM_CM_BASE + 0x48)
@@ -219,9 +218,8 @@ void unicam_run(ULONG *address , UBYTE lanes, UBYTE datatype, ULONG width , ULON
     */
     ULONG frame_bytes = width * height * (bbp/8);
 
-    WriteReg(UnicamBase, UNICAM_IBSA0, (u32)(address) & ~0xC0000000 | 0xC0000000);
-    WriteReg(UnicamBase, UNICAM_IBEA0,
-            ((ULONG)address + frame_bytes) & ~0xC0000000 | 0xC0000000);
+    WriteReg(UnicamBase, UNICAM_IBSA0, (ULONG)address + UnicamBase->u_DMAOffset);
+    WriteReg(UnicamBase, UNICAM_IBEA0, (ULONG)address + frame_bytes + UnicamBase->u_DMAOffset);
 
     // Set packing configuration
     ULONG nUnPack = UNICAM_PUM_NONE;

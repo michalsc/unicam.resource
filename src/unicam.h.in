@@ -32,7 +32,14 @@ struct UnicamBase {
     struct ExecBase *   u_SysBase;
     APTR                u_ROMBase;
     struct ConfigDev *  u_ConfigDev;
-    APTR                u_PeriphBase;
+    APTR                u_ClockBase;        /* clock manager */
+    APTR                u_HVSBase;          /* Hardware Video Scaler, which reads the display lists */
+    APTR                u_PortBase;         /* camera port */
+    APTR                u_PortClockGate;
+    /* Memory the camera port reaches by DMA, and what to add to its addresses. The HVS uses the same addresses */
+    ULONG               u_DMAStart;
+    ULONG               u_DMAEnd;
+    ULONG               u_DMAOffset;
     APTR                u_ReceiveBuffer;
     ULONG               u_ReceiveBufferSize;
     struct Size         u_DisplaySize;
@@ -68,6 +75,11 @@ struct UnicamBase {
 
 #define TYPE_FT     0
 #define TYPE_C790   1
+
+/* The HVS: the display list of its channel 1, and the memory for the lists on VideoCore 4 and 6 */
+#define HVS_DISPLIST1       0x24
+#define HVS_VC4_DLIST       0x2000
+#define HVS_VC6_DLIST       0x4000
 
 #define UNICAM_FUNC_COUNT   17
 #define BASE_NEG_SIZE       ((UNICAM_FUNC_COUNT) * 6)

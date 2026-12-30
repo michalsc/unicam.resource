@@ -19,6 +19,7 @@
 
 #include "unicam.h"
 #include "smoothing.h"
+#include "hardware.h"
 #include "mbox.h"
 #include "videocore.h"
 #include "rga_host.h"
@@ -26,62 +27,10 @@
 extern const char deviceName[];
 extern const char deviceIdString[];
 
-CONST_APTR GetPropValueRecursive(APTR key, CONST_STRPTR property, APTR DeviceTreeBase);
+/* Two 16-bit numbers in one cell, as some properties of /emu68/unicam have them */
+#define PAIR(first, second) (((ULONG)(first) << 16) | (second))
+
 CONST_STRPTR FindToken(CONST_STRPTR string, CONST_STRPTR token);
-int _strcmp(const char *s1, const char *s2);
-
-static APTR FindDevice(const char *name, APTR DeviceTreeBase)
-{
-    APTR result = NULL;
-    APTR key;
-
-    /* VideoCore address of the mailbox, translated to the m68k physical address below */
-    if ((key = DT_OpenKey("/__symbols__")) != NULL)
-    {
-        CONST_STRPTR timer_alias = DT_GetPropValue(DT_FindProperty(key, name));
-
-        DT_CloseKey(key);
-
-        if (timer_alias != NULL && (key = DT_OpenKey(timer_alias)) != NULL)
-        {
-            int address_cells = 1;
-            int cpu_address_cells = 1;
-
-            const ULONG *addr = GetPropValueRecursive(key, "#address-cells", DeviceTreeBase);
-            const ULONG *cpu_addr = DT_GetPropValue(DT_FindProperty(DT_OpenKey("/"), "#address-cells"));
-            const ULONG *reg = DT_GetPropValue(DT_FindProperty(key, "reg"));
-            APTR soc = DT_GetParent(key);
-            const ULONG *ranges = (soc != NULL) ? DT_GetPropValue(DT_FindProperty(soc, "ranges")) : NULL;
-
-            if (addr != NULL)
-                address_cells = *addr;
-
-            if (cpu_addr != NULL)
-                cpu_address_cells = *cpu_addr;
-
-            if (reg != NULL && ranges != NULL)
-            {
-                /* ranges is <child-address parent-address size>: the VideoCore side first, then the CPU side */
-                ULONG phys_vc4 = ranges[address_cells - 1];
-                ULONG phys_cpu = ranges[address_cells + cpu_address_cells - 1];
-                int i;
-                BOOL fits = TRUE;
-
-                /* Any non zero word above the lowest one of the CPU address is beyond 4 GB */
-                for (i = 0; i < cpu_address_cells - 1; i++)
-                {
-                    if (ranges[address_cells + i] != 0)
-                        fits = FALSE;
-                }
-
-                if (fits)
-                    result = (APTR)(reg[address_cells - 1] - phys_vc4 + phys_cpu);
-            }
-        }
-    }
-
-    return result;
-}
 
 APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
 {
@@ -96,7 +45,8 @@ APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
     DeviceTreeBase = OpenResource("devicetree.resource");
     MailboxBase = OpenResource("mailbox.resource");
 
-    if (DeviceTreeBase != NULL && MailboxBase != NULL)
+    /* The functions which translate addresses came with version 2 */
+    if (DeviceTreeBase != NULL && ((struct Library *)DeviceTreeBase)->lib_Version >= 2 && MailboxBase != NULL)
     {
         APTR base_pointer = NULL;
     
@@ -135,17 +85,16 @@ APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
             UnicamBase = (struct UnicamBase *)((UBYTE *)base_pointer + BASE_NEG_SIZE);
             UnicamBase->u_SysBase = SysBase;
             UnicamBase->u_MailboxBase = MailboxBase;
-            UnicamBase->u_TimerBase = FindDevice("system_timer", DeviceTreeBase);
-            UnicamBase->u_GPIOBase = FindDevice("gpio", DeviceTreeBase);
-            UnicamBase->u_I2CBase = FindDevice("i2c0if", DeviceTreeBase);
+            BOOL found = find_hardware(UnicamBase, DeviceTreeBase);
 
             bug("[unicam] System Timer @ %08lx\n", (ULONG)UnicamBase->u_TimerBase);
             bug("[unicam] GPIO @ %08lx\n", (ULONG)UnicamBase->u_GPIOBase);
             bug("[unicam] I2C @ %08lx\n", (ULONG)UnicamBase->u_I2CBase);
+            bug("[unicam] Clock manager @ %08lx\n", (ULONG)UnicamBase->u_ClockBase);
+            bug("[unicam] HVS @ %08lx, VideoCore %ld\n", (ULONG)UnicamBase->u_HVSBase, UnicamBase->u_IsVC6 ? 6 : 4);
+            bug("[unicam] Camera port @ %08lx, clock gate @ %08lx\n", (ULONG)UnicamBase->u_PortBase, (ULONG)UnicamBase->u_PortClockGate);
 
-            if (UnicamBase->u_TimerBase == NULL ||
-                UnicamBase->u_GPIOBase == NULL ||
-                UnicamBase->u_I2CBase == NULL)
+            if (!found)
             {
                 FreeMem(base_pointer, BASE_NEG_SIZE + BASE_POS_SIZE);
                 
@@ -167,7 +116,6 @@ APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
             UnicamBase->u_Node.lib_Revision = UNICAM_REVISION;
             UnicamBase->u_Node.lib_IdString = (STRPTR)deviceIdString;
 
-            UnicamBase->u_IsVC6 = 0;
             UnicamBase->u_Offset.x = 0;
             UnicamBase->u_Offset.y = 0;
             UnicamBase->u_FullSize.width = 0;
@@ -175,13 +123,8 @@ APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
             UnicamBase->u_Mode = 0;
             UnicamBase->u_BPP = 0;
             UnicamBase->u_Size = UnicamBase->u_FullSize;
-            UnicamBase->u_Phase = 64;
-            UnicamBase->u_Scaler = 3;
             UnicamBase->u_Smooth = 0;
             UnicamBase->u_Integer = 0;
-            UnicamBase->u_KernelB = 250;
-            UnicamBase->u_KernelC = 750;
-            UnicamBase->u_Aspect = 1000;
 
             SumLibrary((struct Library*)UnicamBase);
 
@@ -200,7 +143,7 @@ APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
             const char *cmdline = DT_GetPropValue(DT_FindProperty(DT_OpenKey("/chosen"), "bootargs"));
             const char *cmd;
 
-            if (_strcmp(DT_GetPropValue(DT_FindProperty(key, "status")), "okay") == 0)
+            if (DT_IsAvailable(key))
             {
                 start_on_boot = 1;
                 UnicamBase->u_StartOnBoot = TRUE;
@@ -213,13 +156,14 @@ APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
                 bug("[unicam] Use integer scaling\n");
             }
 
-            ULONG kernel = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "kernel"));
+            /* A property that is missing has the value which the unicam overlay gives it */
+            ULONG kernel = DT_GetPropULONG(key, "kernel", PAIR(200, 400));
             UnicamBase->u_KernelB = kernel >> 16;
             UnicamBase->u_KernelC = kernel & 0xffff;
-            UnicamBase->u_Aspect = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "aspect-ratio"));
+            UnicamBase->u_Aspect = DT_GetPropULONG(key, "aspect-ratio", 1000);
 
-            scanl = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "scanlines"));
-            lscanl = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "laced-scanlines"));
+            scanl = DT_GetPropULONG(key, "scanlines", 4);
+            lscanl = DT_GetPropULONG(key, "laced-scanlines", 4);
 
             if (DT_FindProperty(key, "smoothing"))
             {
@@ -227,108 +171,62 @@ APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
                 bug("[unicam] Enable smoothing kernel. B=%ld, C=%ld\n", UnicamBase->u_KernelB, UnicamBase->u_KernelC);
             }
 
-            ULONG scaler = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "scaler"));
+            ULONG scaler = DT_GetPropULONG(key, "scaler", PAIR(3, 64));
             UnicamBase->u_Scaler = scaler >> 16;
             UnicamBase->u_Phase = scaler & 0xffff;
 
             bug("[unicam] Scaler=%ld, Phase=%ld\n", UnicamBase->u_Scaler, UnicamBase->u_Phase);
 
-            ULONG full_size = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "full-size"));
+            ULONG full_size = DT_GetPropULONG(key, "full-size", PAIR(720, 576));
             UnicamBase->u_FullSize.width = full_size >> 16;
             UnicamBase->u_FullSize.height = full_size & 0xffff;
 
-            ULONG size = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "size"));
+            ULONG size = DT_GetPropULONG(key, "size", PAIR(720, 576));
             UnicamBase->u_Size.width = size >> 16;
             UnicamBase->u_Size.height = size & 0xffff;
 
-            ULONG offset = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "offset"));
+            ULONG offset = DT_GetPropULONG(key, "offset", PAIR(0, 0));
             UnicamBase->u_Offset.x = offset >> 16;
             UnicamBase->u_Offset.y = offset & 0xffff;
 
-            UnicamBase->u_Mode = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "mode"));
-            UnicamBase->u_BPP = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "bpp"));
-            UnicamBase->u_Type = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "type"));
-            UnicamBase->u_PixelOrder = *(ULONG *)DT_GetPropValue(DT_FindProperty(key, "pixel-order"));
+            UnicamBase->u_Mode = DT_GetPropULONG(key, "mode", 0x22);
+            UnicamBase->u_BPP = DT_GetPropULONG(key, "bpp", 16);
+            UnicamBase->u_Type = DT_GetPropULONG(key, "type", TYPE_FT);
+            UnicamBase->u_PixelOrder = DT_GetPropULONG(key, "pixel-order", 0);
 
             bug("[unicam] Displayed size: %ld x %ld\n", UnicamBase->u_Size.width, UnicamBase->u_Size.height);
             bug("[unicam] Display offset: %ld, %ld\n", UnicamBase->u_Offset.x, UnicamBase->u_Offset.y);
             bug("[unicam] Type: %s\n", (ULONG)(UnicamBase->u_Type == 0 ? "FrameThrower" : "C790"));
 
-            key = DT_OpenKey("/gpu");
-            if (key)
-            {
-                const char *comp = DT_GetPropValue(DT_FindProperty(key, "compatible"));
-
-                if (comp != NULL)
-                {
-                    if (_strcmp("brcm,bcm2711-vc5", comp) == 0)
-                    {
-                        UnicamBase->u_IsVC6 = 1;
-                        bug("[unicam] VC6 detected\n");
-                    }
-                }
-            }
-
-            /* Open /soc key and learn about VC4 to CPU mapping. Use it to adjust the addresses obtained above */
-            key = DT_OpenKey("/soc");
-            if (key)
-            {
-                int size_cells = 1;
-                int address_cells = 1;
-                int cpu_address_cells = 1;
-
-                const ULONG * siz = GetPropValueRecursive(key, "#size-cells", DeviceTreeBase);
-                const ULONG * addr = GetPropValueRecursive(key, "#address-cells", DeviceTreeBase);
-                const ULONG * cpu_addr = DT_GetPropValue(DT_FindProperty(DT_OpenKey("/"), "#address-cells"));
-            
-                if (siz != NULL)
-                    size_cells = *siz;
-                
-                if (addr != NULL)
-                    address_cells = *addr;
-
-                if (cpu_addr != NULL)
-                    cpu_address_cells = *cpu_addr;
-
-                const ULONG *reg = DT_GetPropValue(DT_FindProperty(key, "ranges"));
-
-                ULONG phys_vc4 = reg[address_cells - 1];
-                ULONG phys_cpu = reg[address_cells + cpu_address_cells - 1];
-
-                UnicamBase->u_PeriphBase = (APTR)phys_cpu;
-
-                DT_CloseKey(key);
-            }
-
-            bug("[unicam] Periph base: %08lx\n", (ULONG)UnicamBase->u_PeriphBase);
-
-            UnicamBase->u_ReceiveBuffer = NULL;
             /* Get location of receive buffer. If it does not exist, reserve it now */
-            key = DT_OpenKey("/emu68");
-            if (key)
+            APTR allocated = NULL;
+            ULONG allocated_size = 0;
+
+            if (!find_buffer(UnicamBase, DeviceTreeBase))
             {
-                const ULONG *reg = DT_GetPropValue(DT_FindProperty(key, "unicam-mem"));
+                allocated_size = sizeof(ULONG) * UnicamBase->u_FullSize.width * UnicamBase->u_FullSize.height + 512;
+                allocated = AllocMem(allocated_size, MEMF_FAST);
 
-                if (reg != NULL)
-                {
-                    UnicamBase->u_ReceiveBuffer = (APTR)reg[0];
-                    UnicamBase->u_ReceiveBufferSize = reg[1];
-                }
-
-                DT_CloseKey(key);
-            }
-
-            if (UnicamBase->u_ReceiveBuffer == NULL)
-            {
-                const ULONG size = sizeof(ULONG) * UnicamBase->u_FullSize.width * UnicamBase->u_FullSize.height + 512;
-                
-                UnicamBase->u_ReceiveBuffer = AllocMem(size, MEMF_FAST);
-                UnicamBase->u_ReceiveBufferSize = size;
-
-                UnicamBase->u_ReceiveBuffer = (APTR)(((ULONG)UnicamBase->u_ReceiveBuffer + 63) & ~63);
+                /* The start is rounded up to a cache line */
+                UnicamBase->u_ReceiveBuffer = (APTR)(((ULONG)allocated + 63) & ~63);
+                UnicamBase->u_ReceiveBufferSize = allocated != NULL ? allocated_size - 64 : 0;
             }
 
             bug("[unicam] Receive buffer: %08lx, size: %08lx\n", (ULONG)UnicamBase->u_ReceiveBuffer, UnicamBase->u_ReceiveBufferSize);
+
+            if (UnicamBase->u_ReceiveBufferSize == 0 ||
+                !find_dma_range(UnicamBase, DeviceTreeBase))
+            {
+                bug("[unicam] No buffer that the camera port reaches\n");
+
+                if (allocated != NULL)
+                    FreeMem(allocated, allocated_size);
+                FreeMem(base_pointer, BASE_NEG_SIZE + BASE_POS_SIZE);
+
+                CloseLibrary((struct Library *)ExpansionBase);
+
+                return NULL;
+            }
 
             while (UnicamBase->u_DisplaySize.width == 0 || UnicamBase->u_DisplaySize.height == 0)
             {
@@ -343,8 +241,8 @@ APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
                 LONG kernel_c = (UnicamBase->u_KernelC * 256) / 1000;
 
                 UnicamBase->u_UnicamKernel = 0xfc0;
-                ULONG *dlistPtr = (ULONG *)((ULONG)UnicamBase->u_PeriphBase + 
-                    (UnicamBase->u_IsVC6 ? 0x00404000 : 0x00402000));
+                ULONG *dlistPtr = (ULONG *)((ULONG)UnicamBase->u_HVSBase +
+                    (UnicamBase->u_IsVC6 ? HVS_VC6_DLIST : HVS_VC4_DLIST));
 
                 bug("[unicam] DisplayList at %08lx\n", (ULONG)dlistPtr);
                 
@@ -379,7 +277,7 @@ APTR Init(REGARG(struct ExecBase *SysBase, "a6"))
                     VC4_ConstructUnicamDL(UnicamBase, UnicamBase->u_UnicamKernel);
                 }
 
-                *(volatile uint32_t *)(UnicamBase->u_PeriphBase + 0x00400024) = LE32(UnicamBase->u_UnicamDL);
+                *(volatile uint32_t *)((ULONG)UnicamBase->u_HVSBase + HVS_DISPLIST1) = LE32(UnicamBase->u_UnicamDL);
             }
 
             binding.cb_ConfigDev->cd_Flags &= ~CDF_CONFIGME;
@@ -423,31 +321,6 @@ void kprintf(REGARG(const char * msg, "a0"), REGARG(void * args, "a1"))
     data.position = 0;
     RawDoFmt(msg, args, (APTR)putch, (APTR)&data);
 }
-
-/*
-    Some properties, like e.g. #size-cells, are not always available in a key, but in that case the properties
-    should be searched for in the parent. The process repeats recursively until either root key is found
-    or the property is found, whichever occurs first
-*/
-CONST_APTR GetPropValueRecursive(APTR key, CONST_STRPTR property, APTR DeviceTreeBase)
-{
-    do {
-        /* Find the property first */
-        APTR prop = DT_FindProperty(key, property);
-
-        if (prop)
-        {
-            /* If property is found, get its value and exit */
-            return DT_GetPropValue(prop);
-        }
-        
-        /* Property was not found, go to the parent and repeat */
-        key = DT_GetParent(key);
-    } while (key);
-
-    return NULL;
-}
-
 
 CONST_STRPTR FindToken(CONST_STRPTR string, CONST_STRPTR token)
 {
@@ -493,12 +366,4 @@ CONST_STRPTR FindToken(CONST_STRPTR string, CONST_STRPTR token)
         } while(!ret && *string != 0);
     }
     return ret;
-}
-
-int _strcmp(const char *s1, const char *s2)
-{
-    while (*s1 == *s2++)
-        if (*s1++ == '\0')
-            return (0);
-    return (*(const unsigned char *)s1 - *(const unsigned char *)(s2 - 1));
 }

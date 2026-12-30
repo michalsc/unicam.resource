@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.14.0)
-project(unicam VERSION 1.9.0)
+project(unicam VERSION 1.10.0)
 
 include(cmake/bin2h.cmake)
 include(cmake/verstring.cmake)
@@ -19,6 +19,7 @@ sfdc(sfd/unicam_lib.sfd)
 add_executable(unicam.resource
     src/main.c
     src/init.c
+    src/hardware.c
     src/mbox.c
     src/smoothing.c
     src/start.c
