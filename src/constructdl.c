@@ -129,7 +129,7 @@ ULONG L_UnicamConstructDL(REGARG(ULONG * dlist, "a0"), REGARG(ULONG offset, "d0"
             wr32le(&base[cnt++], 0xdeadbeef);
 
             /* Set address */
-            wr32le(&base[cnt++], 0xc0000000 | startAddress);
+            wr32le(&base[cnt++], startAddress + UnicamBase->u_DMAOffset);
             wr32le(&base[cnt++], 0xdeadbeef);
 
             /* Pitch is full width, always */
@@ -163,7 +163,7 @@ ULONG L_UnicamConstructDL(REGARG(ULONG * dlist, "a0"), REGARG(ULONG offset, "d0"
             wr32le(&base[cnt++], 0xdeadbeef);
 
             /* Set address */
-            wr32le(&base[cnt++], 0xc0000000 | (ULONG)startAddress);
+            wr32le(&base[cnt++], startAddress + UnicamBase->u_DMAOffset);
             wr32le(&base[cnt++], 0xdeadbeef);
 
             /* Pitch is full width, always */
@@ -205,7 +205,7 @@ ULONG L_UnicamConstructDL(REGARG(ULONG * dlist, "a0"), REGARG(ULONG offset, "d0"
             wr32le(&base[cnt++], 0xdeadbeef); // Scratch written by HVS
 
             /* Set address and pitch */
-            wr32le(&base[cnt++], 0xc0000000 | startAddress);
+            wr32le(&base[cnt++], startAddress + UnicamBase->u_DMAOffset);
             wr32le(&base[cnt++], 0xdeadbeef);
 
             /* Pitch is full width, always */
@@ -256,7 +256,7 @@ ULONG L_UnicamConstructDL(REGARG(ULONG * dlist, "a0"), REGARG(ULONG offset, "d0"
             wr32le(&base[cnt++], 0xdeadbeef); // Scratch written by HVS
 
             /* Set address and pitch */
-            wr32le(&base[cnt++], 0xc0000000 | startAddress);
+            wr32le(&base[cnt++], startAddress + UnicamBase->u_DMAOffset);
             wr32le(&base[cnt++], 0xdeadbeef);
 
             /* Pitch is full width, always */

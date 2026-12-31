@@ -1,4 +1,5 @@
 #include "unicam.h"
+#include "hardware.h"
 
 // GPIO alternative functions ordered by pin function
 #define GPIO0_AF_I2C0_SDA GPIO_AF_0
@@ -345,8 +346,9 @@ void init_c790_ic(struct UnicamBase * UnicamBase)
     volatile tGpioRegs *pGpio = UnicamBase->u_GPIOBase;
     int big_endian = 0;
 
-    UBYTE ubPinSda = 44;
-    UBYTE ubPinScl = 45;
+    /* find_hardware() has made sure that nobody else has them */
+    UBYTE ubPinSda = GPIO_I2C_SDA;
+    UBYTE ubPinScl = GPIO_I2C_SCL;
 
     gpioSetAlternate(pGpio, ubPinSda, GPIO44_AF_I2C0_SDA);
     gpioSetAlternate(pGpio, ubPinScl, GPIO45_AF_I2C0_SCL);

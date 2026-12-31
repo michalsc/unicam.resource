@@ -41,7 +41,7 @@ void VC4_ConstructUnicamDL(struct UnicamBase *UnicamBase, ULONG kernel)
 
     ULONG cnt = 0x300; // Initial pointer to UnicamDL
 
-    volatile ULONG *displist = (ULONG *)((ULONG)UnicamBase->u_PeriphBase + 0x00402000);
+    volatile ULONG *displist = (ULONG *)((ULONG)UnicamBase->u_HVSBase + HVS_VC4_DLIST);
 
     if (UnicamBase->u_Size.width == UnicamBase->u_DisplaySize.width &&
         UnicamBase->u_Size.height == UnicamBase->u_DisplaySize.height && UnicamBase->u_Aspect == 1000)
@@ -114,7 +114,7 @@ void VC4_ConstructUnicamDL(struct UnicamBase *UnicamBase, ULONG kernel)
         wr32le(&displist[cnt++], 0xdeadbeef);
 
         /* Set address */
-        wr32le(&displist[cnt++], 0xc0000000 | (ULONG)startAddress);
+        wr32le(&displist[cnt++], startAddress + UnicamBase->u_DMAOffset);
         wr32le(&displist[cnt++], 0xdeadbeef);
 
         /* Pitch is full width, always */
@@ -155,7 +155,7 @@ void VC4_ConstructUnicamDL(struct UnicamBase *UnicamBase, ULONG kernel)
         wr32le(&displist[cnt++], 0xdeadbeef); // Scratch written by HVS
 
         /* Set address and pitch */
-        wr32le(&displist[cnt++], 0xc0000000 | startAddress);
+        wr32le(&displist[cnt++], startAddress + UnicamBase->u_DMAOffset);
         wr32le(&displist[cnt++], 0xdeadbeef);
 
         /* Pitch is full width, always */
@@ -195,7 +195,7 @@ void VC6_ConstructUnicamDL(struct UnicamBase *UnicamBase, ULONG kernel)
 
     ULONG cnt = 0x300; // Initial pointer to UnicamDL
 
-    volatile ULONG *displist = (ULONG *)((ULONG)UnicamBase->u_PeriphBase + 0x00404000);
+    volatile ULONG *displist = (ULONG *)((ULONG)UnicamBase->u_HVSBase + HVS_VC6_DLIST);
 
     if (UnicamBase->u_Size.width == UnicamBase->u_DisplaySize.width &&
         UnicamBase->u_Size.height == UnicamBase->u_DisplaySize.height && UnicamBase->u_Aspect == 1000)
@@ -271,7 +271,7 @@ void VC6_ConstructUnicamDL(struct UnicamBase *UnicamBase, ULONG kernel)
         wr32le(&displist[cnt++], 0xdeadbeef);
 
         /* Set address */
-        wr32le(&displist[cnt++], 0xc0000000 | startAddress);
+        wr32le(&displist[cnt++], startAddress + UnicamBase->u_DMAOffset);
         wr32le(&displist[cnt++], 0xdeadbeef);
 
         /* Pitch is full width, always */
@@ -313,7 +313,7 @@ void VC6_ConstructUnicamDL(struct UnicamBase *UnicamBase, ULONG kernel)
         wr32le(&displist[cnt++], 0xdeadbeef); // Scratch written by HVS
 
         /* Set address and pitch */
-        wr32le(&displist[cnt++], 0xc0000000 | startAddress);
+        wr32le(&displist[cnt++], startAddress + UnicamBase->u_DMAOffset);
         wr32le(&displist[cnt++], 0xdeadbeef);
 
         /* Pitch is full width, always */
